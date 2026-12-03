@@ -1,7 +1,8 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func
+from sqlalchemy.orm import Session, selectinload
 
 from .models import Enquiry, EnquiryLog
 from ..schemas import EnquiryRequest
@@ -49,40 +50,54 @@ def create_log(
     return log_entry
 
 
-def is_in_cooldown(
-    db: Session,
-    email: str,
-    exclude_enquiry_id: uuid.UUID | None = None,
-    minutes: int = 5,
-) -> bool:
+def is_in_cooldown(db: Session, email: str, minutes: int = 5) -> bool:
     """Check if the given email has submitted an enquiry within the cooldown window."""
     cooldown_limit = datetime.now(UTC) - timedelta(minutes=minutes)
-    query = db.query(Enquiry).filter(
-        Enquiry.email == email,
-        Enquiry.received_at >= cooldown_limit,
+    normalized_email = email.strip().lower()
+    return (
+        db.query(Enquiry)
+        .filter(
+            func.lower(Enquiry.email) == normalized_email,
+            Enquiry.received_at >= cooldown_limit,
+        )
+        .first()
+        is not None
     )
-    if exclude_enquiry_id is not None:
-        query = query.filter(Enquiry.id != exclude_enquiry_id)
-
-    return query.first() is not None
 
 
 def get_enquiries(db: Session, skip: int = 0, limit: int = 50):
-    return(
+    return (
         db.query(Enquiry)
+        .options(selectinload(Enquiry.logs))
         .order_by(Enquiry.received_at.desc())
         .offset(skip)
         .limit(limit)
         .all()
     )
 
-def get_admin_stats( db:Session ) -> dict:
+def get_admin_stats(db: Session) -> dict:
     """Get high-level counts for the dashboard cards."""
-    return{
-        "total_enquiries": db.query(Enquiry).count(),
-        "emails_sent": db.query(EnquiryLog).filter(EnquiryLog.sent_confirmation_email == True).count(),
-        "emails_failed" : db.query(EnquiryLog).filter(EnquiryLog.status == "email_failed").count(),
-        "bots_blocked" : db.query(EnquiryLog).filter(EnquiryLog.status == "bot_blocked").count(),
+    total_enquiries = db.query(func.count(Enquiry.id)).scalar() or 0
+    emails_sent, emails_failed, bots_blocked = db.query(
+        func.coalesce(
+            func.sum(case((EnquiryLog.sent_confirmation_email.is_(True), 1), else_=0)),
+            0,
+        ),
+        func.coalesce(
+            func.sum(case((EnquiryLog.status == "email_failed", 1), else_=0)),
+            0,
+        ),
+        func.coalesce(
+            func.sum(case((EnquiryLog.status == "bot_blocked", 1), else_=0)),
+            0,
+        ),
+    ).one()
+
+    return {
+        "total_enquiries": int(total_enquiries),
+        "emails_sent": int(emails_sent),
+        "emails_failed": int(emails_failed),
+        "bots_blocked": int(bots_blocked),
     }
 
 def get_bot_logs(db: Session, skip: int = 0, limit: int = 50) -> list[EnquiryLog]:

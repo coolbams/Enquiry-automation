@@ -1,5 +1,13 @@
 from unittest.mock import patch
 
+import pytest
+
+from enquiry_automation.main import (
+    _validate_production_config,
+    create_session_token,
+    verify_session_token,
+)
+
 
 def test_admin_auth_required(client):
     """Test that admin endpoints reject unauthenticated or wrong credentials with 401."""
@@ -73,9 +81,11 @@ def test_admin_enquiries_list(client):
     assert enquiry["name"] == "Alex Morgan"
     assert enquiry["email"] == "alex@example.com"
     assert enquiry["message"] == "I'd like to schedule a demo."
+    assert enquiry["received_at"].endswith(("Z", "+00:00"))
 
     # Verify audit logs are nested inside the enquiry
     assert len(enquiry["logs"]) == 2
+    assert enquiry["logs"][0]["created_at"].endswith(("Z", "+00:00"))
     log_statuses = [log["status"] for log in enquiry["logs"]]
     assert "received" in log_statuses
     assert "email_sent" in log_statuses
@@ -108,3 +118,93 @@ def test_admin_bots_list(client):
     bot_log = data[0]
     assert bot_log["status"] == "bot_blocked"
     assert bot_log["is_human"] is False
+
+
+def test_session_token_valid_tampered_and_expired():
+    """Verify session tokens validate signature and server-side expiry."""
+    token = create_session_token("admin")
+    assert verify_session_token(token) == "admin"
+
+    # Tampered signature
+    tampered = token[:-1] + ("0" if token[-1] != "0" else "1")
+    assert verify_session_token(tampered) is None
+
+    # Expired token
+    expired = create_session_token("admin", ttl_seconds=-1)
+    assert verify_session_token(expired) is None
+
+
+def test_cookie_login_access_and_logout(client):
+    """Test cookie-based login, authenticated API access, and logout."""
+    bad = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "wrong"}
+    )
+    assert bad.status_code == 401
+
+    login_res = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "admin123"}
+    )
+    assert login_res.status_code == 200
+    assert "admin_session" in client.cookies
+
+    stats_res = client.get("/api/admin/stats")
+    assert stats_res.status_code == 200
+
+    logout_res = client.post("/api/admin/logout")
+    assert logout_res.status_code == 200
+
+    after_logout = client.get("/api/admin/stats")
+    assert after_logout.status_code == 401
+
+
+def test_cookie_secure_flag_set_over_https(client):
+    """Ensure Secure cookie attribute is enabled when behind HTTPS."""
+    http_res = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "admin123"}
+    )
+    assert "secure" not in http_res.headers.get("set-cookie", "").lower()
+
+    https_res = client.post(
+        "/api/admin/login",
+        json={"username": "admin", "password": "admin123"},
+        headers={"x-forwarded-proto": "https"},
+    )
+    assert "secure" in https_res.headers.get("set-cookie", "").lower()
+
+
+def test_production_config_rejects_default_secrets():
+    """Production mode refuses missing or placeholder credentials/secrets."""
+    with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"):
+        _validate_production_config("production", "admin123", "strong-random-secret")
+
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        _validate_production_config("production", "strong-password", "")
+
+    # Strong production config succeeds
+    _validate_production_config("production", "strong-password", "strong-random-secret")
+    # Development allows defaults
+    _validate_production_config("development", "", "")
+
+
+def test_admin_login_rate_limit(client):
+    """Test that exceeding 5 login attempts per minute from one IP returns 429."""
+    for _ in range(5):
+        res = client.post(
+            "/api/admin/login", json={"username": "admin", "password": "wrong"}
+        )
+        assert res.status_code == 401
+
+    blocked = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "wrong"}
+    )
+    assert blocked.status_code == 429
+    assert "Retry-After" in blocked.headers
+
+
+def test_admin_pagination_bounds(client):
+    """Admin list endpoints enforce skip >= 0 and 1 <= limit <= 200."""
+    for endpoint in ("/api/admin/enquiries", "/api/admin/bots"):
+        assert client.get(f"{endpoint}?limit=201", auth=("admin", "admin123")).status_code == 422
+        assert client.get(f"{endpoint}?limit=0", auth=("admin", "admin123")).status_code == 422
+        assert client.get(f"{endpoint}?skip=-1", auth=("admin", "admin123")).status_code == 422
+        assert client.get(f"{endpoint}?skip=0&limit=10", auth=("admin", "admin123")).status_code == 200

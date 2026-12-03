@@ -1,35 +1,55 @@
 name: CI Pipeline
 
-# Trigger when pushing or making a PR to master
-on: 
+on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
-  
-jobs: 
+
+jobs:
   test:
     runs-on: ubuntu-latest
 
     steps:
-    # Step 1: Clone your repo onto the GitHub runner VM
-    - name: Checkout repository
-      uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    # Step 2: Install uv
-    - name: Install uv
-      uses: astral-sh/setup-uv@v5
-      with: 
-        version: "latest"
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
 
-    # Step 3: Install Python
-    - name: Set up Python
-      run: uv python install 3.14
+      - name: Set up Python
+        run: uv python install 3.14
 
-    # Step 4: Install dependencies
-    - name: Install dependencies
-      run: uv sync
+      - name: Install dependencies
+        run: uv sync
 
-    # Step 5: Run automated test suite
-    - name: Run test suite with pytest
-      run: uv run pytest
+      - name: Run test suite with pytest
+        run: uv run pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint

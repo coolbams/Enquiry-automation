@@ -2,12 +2,45 @@ from unittest.mock import patch
 from enquiry_automation.database.models import Enquiry, EnquiryLog
 
 
-def test_read_root(client):
-    """Test that the root URL serves the HTML landing page."""
+def test_read_root(client, monkeypatch, tmp_path):
+    """Test that the root URL serves the built React SPA HTML."""
+    (tmp_path / "index.html").write_text(
+        "<!doctype html><html><head><title>Northstar | Enquiry Automation</title></head>"
+        "<body><div id=\"root\"></div></body></html>",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("enquiry_automation.main.FRONTEND_DIST", tmp_path)
+
     response = client.get("/")
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
-    assert "We’d love to hear from you" in response.text
+    assert "Northstar" in response.text
+    assert 'id="root"' in response.text
+
+
+def test_login_and_admin_spa_routes(client, monkeypatch, tmp_path):
+    """Test /login serves SPA and unauthenticated /admin redirects to /login."""
+    (tmp_path / "index.html").write_text(
+        "<!doctype html><html><body><div id=\"root\"></div></body></html>",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("enquiry_automation.main.FRONTEND_DIST", tmp_path)
+
+    login_res = client.get("/login")
+    assert login_res.status_code == 200
+    assert "text/html" in login_res.headers["content-type"]
+
+    admin_res = client.get("/admin", follow_redirects=False)
+    assert admin_res.status_code == 303
+    assert admin_res.headers["location"] == "/login"
+
+
+def test_missing_frontend_build_returns_503(client, monkeypatch, tmp_path):
+    """Test that missing frontend/dist/index.html returns 503 cleanly."""
+    monkeypatch.setattr("enquiry_automation.main.FRONTEND_DIST", tmp_path)
+
+    response = client.get("/")
+    assert response.status_code == 503
 
 
 def test_successful_enquiry(client, db_session):
@@ -140,3 +173,108 @@ def test_validation_error_on_missing_fields(client):
     """Test validation: missing required fields returns 422 Unprocessable Entity."""
     response = client.post("/enquiries", json={"name": "Incomplete"})
     assert response.status_code == 422
+
+
+def test_validation_rejects_invalid_email_blank_and_oversized_fields(client):
+    """Test validation: invalid email, whitespace-only, or oversized fields return 422."""
+    bad_email = client.post(
+        "/enquiries",
+        json={"name": "Alice", "email": "not-an-email", "message": "Hello"},
+    )
+    assert bad_email.status_code == 422
+
+    blank_name = client.post(
+        "/enquiries",
+        json={"name": "   ", "email": "alice@example.com", "message": "Hello"},
+    )
+    assert blank_name.status_code == 422
+
+    blank_message = client.post(
+        "/enquiries",
+        json={"name": "Alice", "email": "alice@example.com", "message": "   "},
+    )
+    assert blank_message.status_code == 422
+
+    oversized_message = client.post(
+        "/enquiries",
+        json={"name": "Alice", "email": "alice@example.com", "message": "a" * 501},
+    )
+    assert oversized_message.status_code == 422
+
+
+def test_email_is_trimmed_and_lowercased(client, db_session):
+    """Test email normalization trims whitespace and lowercases before saving/sending."""
+    with patch("enquiry_automation.main.send_email") as mock_send_email:
+        response = client.post(
+            "/enquiries",
+            json={
+                "name": "  Alice Morgan  ",
+                "email": "  Alice@Example.com  ",
+                "message": "  Hello there!  ",
+            },
+        )
+        assert response.status_code == 200
+        mock_send_email.assert_called_once_with("alice@example.com")
+
+    saved = db_session.query(Enquiry).filter_by(email="alice@example.com").first()
+    assert saved is not None
+    assert saved.name == "Alice Morgan"
+    assert saved.message == "Hello there!"
+
+
+def test_cooldown_is_case_insensitive_including_legacy_rows(client, db_session):
+    """Cooldown matches regardless of email casing, including older mixed-case rows."""
+    legacy = Enquiry(name="Bob", email="Bob@Example.COM", message="Earlier enquiry")
+    db_session.add(legacy)
+    db_session.commit()
+
+    with patch("enquiry_automation.main.send_email") as mock_send_email:
+        res_legacy = client.post(
+            "/enquiries",
+            json={"name": "Bob", "email": "bob@example.com", "message": "Follow-up"},
+        )
+        assert res_legacy.status_code == 200
+        mock_send_email.assert_not_called()
+
+        res_first = client.post(
+            "/enquiries",
+            json={"name": "Cara", "email": "case@example.com", "message": "First"},
+        )
+        assert res_first.status_code == 200
+        res_second = client.post(
+            "/enquiries",
+            json={"name": "Cara", "email": "CASE@EXAMPLE.COM", "message": "Second"},
+        )
+        assert res_second.status_code == 200
+        mock_send_email.assert_called_once_with("case@example.com")
+
+    skipped_logs = (
+        db_session.query(EnquiryLog).filter_by(status="cooldown_skipped").all()
+    )
+    assert len(skipped_logs) == 2
+
+
+def test_enquiry_rate_limit(client):
+    """Test that exceeding 5 enquiries per minute from one IP returns 429."""
+    with patch("enquiry_automation.main.send_email"):
+        for idx in range(5):
+            res = client.post(
+                "/enquiries",
+                json={
+                    "name": f"User {idx}",
+                    "email": f"user{idx}@example.com",
+                    "message": "Hello!",
+                },
+            )
+            assert res.status_code == 200
+
+        blocked = client.post(
+            "/enquiries",
+            json={
+                "name": "User 5",
+                "email": "user5@example.com",
+                "message": "Too fast!",
+            },
+        )
+        assert blocked.status_code == 429
+        assert "Retry-After" in blocked.headers
