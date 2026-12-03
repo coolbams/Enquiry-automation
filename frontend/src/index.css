@@ -665,10 +665,46 @@ a {
 }
 
 .login-subtitle {
-  margin: 0 0 24px;
+  margin: 0 0 20px;
   font-size: 14px;
   color: var(--md-on-surface-variant);
   line-height: 1.5;
+}
+
+.demo-notice-card {
+  margin-bottom: 22px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--md-warning-bg);
+  color: var(--md-warning-fg);
+  border: 1px solid rgba(122, 79, 1, 0.18);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.demo-notice-title {
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.demo-notice-creds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.demo-notice-creds code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--md-on-surface);
+  font-weight: 600;
+}
+
+.demo-notice-warn {
+  margin: 0;
+  opacity: 0.92;
 }
 
 .login-meta-strip {

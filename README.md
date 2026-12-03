@@ -124,6 +124,17 @@ The app will be available at:
 
 ---
 
+## 🔐 Demo Admin Access
+
+To inspect enquiry telemetry, email delivery status, and blocked-bot logs in the admin dashboard (`/login` → `/admin`):
+
+- **Username**: `northadmin`
+- **Password**: `northstar2026`
+
+> **Demo Notice**: This is a public portfolio demo with a read-only admin dashboard. Please do not submit sensitive or confidential personal information into the contact form, as enquiries are visible to demo reviewers.
+
+---
+
 ## 🧪 Running Tests
 
 The test suite runs against an isolated, in-memory SQLite database and mocks the Brevo email API so no live emails are sent:

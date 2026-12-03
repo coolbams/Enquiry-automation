@@ -51,7 +51,12 @@ _INSECURE_DEFAULTS = {
     "change-me-to-a-long-random-secret",
 }
 
-FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+FRONTEND_DIST = Path(
+    os.getenv(
+        "FRONTEND_DIST",
+        str(Path(__file__).resolve().parents[2] / "frontend" / "dist"),
+    )
+)
 
 Base.metadata.create_all(bind=engine)
 
