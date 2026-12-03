@@ -7,6 +7,7 @@ import secrets
 import time
 import uuid
 from collections import deque
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import (
@@ -72,6 +73,15 @@ if (FRONTEND_DIST / "assets").is_dir():
         StaticFiles(directory=FRONTEND_DIST / "assets"),
         name="assets",
     )
+
+
+@app.middleware("http")
+async def add_admin_no_store_headers(request: Request, call_next):
+    """Prevent browsers and proxies from caching admin auth or telemetry responses."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/admin") and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def _serve_spa() -> FileResponse:
@@ -323,7 +333,10 @@ def admin_login(
         )
 
     token = create_session_token(ADMIN_USERNAME)
-    response = JSONResponse(content={"message": "Authenticated successfully"})
+    response = JSONResponse(
+        content={"message": "Authenticated successfully"},
+        headers={"Cache-Control": "no-store"},
+    )
     response.set_cookie(
         key="admin_session",
         value=token,
@@ -335,12 +348,32 @@ def admin_login(
     return response
 
 
+@app.get("/api/admin/session")
+def get_admin_session(request: Request):
+    """Check cookie-based admin session without triggering Basic auth."""
+    cookie_token = request.cookies.get("admin_session")
+    is_authenticated = bool(
+        cookie_token and verify_session_token(cookie_token) == ADMIN_USERNAME
+    )
+    return JSONResponse(
+        content={"authenticated": is_authenticated},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.post("/api/admin/logout")
 def admin_logout(request: Request):
     """Clear session cookie and log out."""
-    response = JSONResponse(content={"message": "Logged out successfully"})
-    response.delete_cookie(
+    response = JSONResponse(
+        content={"message": "Logged out successfully"},
+        headers={"Cache-Control": "no-store"},
+    )
+    response.set_cookie(
         key="admin_session",
+        value="",
+        max_age=0,
+        expires=datetime(1970, 1, 1, tzinfo=UTC),
+        path="/",
         httponly=True,
         samesite="lax",
         secure=_is_secure_request(request),

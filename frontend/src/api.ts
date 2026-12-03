@@ -20,6 +20,7 @@ export class ApiError extends Error {
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     credentials: 'same-origin',
+    cache: 'no-store',
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -68,6 +69,10 @@ export function adminLogout(): Promise<{ message: string }> {
   return requestJson<{ message: string }>('/api/admin/logout', {
     method: 'POST',
   })
+}
+
+export function fetchAdminSession(): Promise<{ authenticated: boolean }> {
+  return requestJson<{ authenticated: boolean }>('/api/admin/session')
 }
 
 export function fetchAdminStats(): Promise<AdminStats> {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { adminLogin, fetchAdminStats } from '../api'
+import { adminLogin, fetchAdminSession } from '../api'
 import {
   ArrowBackIcon,
   ArrowForwardIcon,
@@ -27,9 +27,9 @@ export function LoginPage({ onNavigate }: LoginPageProps) {
 
   useEffect(() => {
     let active = true
-    fetchAdminStats()
-      .then(() => {
-        if (active) onNavigate('/admin')
+    fetchAdminSession()
+      .then((data) => {
+        if (active && data.authenticated) onNavigate('/admin')
       })
       .catch(() => {
         // Not signed in yet; remain on login screen
