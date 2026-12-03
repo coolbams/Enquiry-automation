@@ -83,6 +83,22 @@ export function LoginPage({ onNavigate }: LoginPageProps) {
             logs.
           </p>
 
+          <div className="demo-notice-card" role="note">
+            <div className="demo-notice-title">Portfolio Demo Credentials</div>
+            <div className="demo-notice-creds">
+              <span>
+                Username: <code>northadmin</code>
+              </span>
+              <span>
+                Password: <code>northstar2026</code>
+              </span>
+            </div>
+            <p className="demo-notice-warn">
+              Public demo with a read-only admin portal &mdash; please do not
+              submit sensitive personal information in the contact form.
+            </p>
+          </div>
+
           <form className="m3-form" onSubmit={handleSubmit}>
             {errorMsg && (
               <div className="m3-banner m3-banner--error" role="alert">
@@ -104,7 +120,7 @@ export function LoginPage({ onNavigate }: LoginPageProps) {
                   name="username"
                   type="text"
                   className="m3-input m3-input--with-leading"
-                  placeholder="admin"
+                  placeholder="northadmin"
                   autoComplete="username"
                   autoFocus
                   required

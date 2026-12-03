@@ -1,0 +1,36 @@
+# fly.toml app configuration file generated for enquiry-automation on 2026-12-03T14:29:26+01:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'northstar-enquiry-automation'
+primary_region = 'lhr'
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  APP_ENV = "production"
+  DEBUG = "false"
+  EMAIL_PROVIDER = "brevo"
+  BREVO_SENDER_NAME = "Northstar"
+  DATABASE_URL = "sqlite:////data/enquiry_automation.db"
+  FRONTEND_DIST = "/app/frontend/dist"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ['app']
+
+[[vm]]
+  memory = '1gb'
+  cpu_kind = 'shared'
+  cpus = 1
+
+[[mounts]]
+  source = "enquiry_data"
+  destination = "/data"
+  initial_size = "1gb"
