@@ -219,8 +219,11 @@ export function AdminDashboardPage({ onNavigate }: AdminDashboardPageProps) {
   async function handleSignOut() {
     try {
       await adminLogout()
-    } finally {
       onNavigate('/login')
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to sign out right now.',
+      )
     }
   }
 

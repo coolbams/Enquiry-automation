@@ -208,3 +208,31 @@ def test_admin_pagination_bounds(client):
         assert client.get(f"{endpoint}?limit=0", auth=("admin", "admin123")).status_code == 422
         assert client.get(f"{endpoint}?skip=-1", auth=("admin", "admin123")).status_code == 422
         assert client.get(f"{endpoint}?skip=0&limit=10", auth=("admin", "admin123")).status_code == 200
+
+
+def test_admin_session_endpoint_and_logout_headers(client):
+    """Session probe checks cookies only (not Basic auth) and logout clears with epoch expiry."""
+    unauth = client.get("/api/admin/session", auth=("admin", "admin123"))
+    assert unauth.status_code == 200
+    assert unauth.json() == {"authenticated": False}
+    assert unauth.headers.get("cache-control") == "no-store"
+
+    login_res = client.post(
+        "/api/admin/login", json={"username": "admin", "password": "admin123"}
+    )
+    assert login_res.status_code == 200
+
+    authed = client.get("/api/admin/session")
+    assert authed.status_code == 200
+    assert authed.json() == {"authenticated": True}
+
+    logout_res = client.post("/api/admin/logout")
+    assert logout_res.status_code == 200
+    assert logout_res.headers.get("cache-control") == "no-store"
+    set_cookie = logout_res.headers.get("set-cookie", "")
+    assert "max-age=0" in set_cookie.lower()
+    assert "thu, 01 jan 1970 00:00:00 gmt" in set_cookie.lower()
+
+    after = client.get("/api/admin/session")
+    assert after.status_code == 200
+    assert after.json() == {"authenticated": False}
