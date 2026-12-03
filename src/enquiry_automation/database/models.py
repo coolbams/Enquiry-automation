@@ -13,11 +13,12 @@ class Enquiry(Base):
         Uuid, primary_key=True, default=uuid.uuid4, unique=True, nullable=False
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    email: Mapped[str] = mapped_column(String(100), nullable=False)
+    email: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     message: Mapped[str] = mapped_column(String(500), nullable=False)
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
+        index=True,
         nullable=False,
     )
 
@@ -35,9 +36,9 @@ class EnquiryLog(Base):
         Uuid, primary_key=True, default=uuid.uuid4, unique=True, nullable=False
     )
     enquiry_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("enquiries.id", ondelete="CASCADE"), nullable=True
+        Uuid, ForeignKey("enquiries.id", ondelete="CASCADE"), index=True, nullable=True
     )
-    status: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(50), index=True, nullable=False)
     sent_confirmation_email: Mapped[bool] = mapped_column(
         Boolean, default=False, nullable=False
     )

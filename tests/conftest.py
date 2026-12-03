@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from enquiry_automation.database.connection import Base, get_db
-from enquiry_automation.main import app
+from enquiry_automation.main import app, enquiry_rate_limiter, login_rate_limiter
 
 # In-memory SQLite engine using StaticPool so all connections share the same memory DB
 SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
@@ -30,6 +30,24 @@ def setup_database():
 def override_session_local(monkeypatch):
     """Patch main.SessionLocal to use the test in-memory engine during tests."""
     monkeypatch.setattr("enquiry_automation.main.SessionLocal", TestingSessionLocal)
+
+
+@pytest.fixture(autouse=True)
+def override_admin_credentials(monkeypatch):
+    """Pin admin credentials and signing secret so local .env does not break tests."""
+    monkeypatch.setattr("enquiry_automation.main.ADMIN_USERNAME", "admin")
+    monkeypatch.setattr("enquiry_automation.main.ADMIN_PASSWORD", "admin123")
+    monkeypatch.setattr("enquiry_automation.main.SECRET_KEY", "test-secret-key")
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiters():
+    """Clear in-memory rate limit buckets before each test."""
+    enquiry_rate_limiter.clear()
+    login_rate_limiter.clear()
+    yield
+    enquiry_rate_limiter.clear()
+    login_rate_limiter.clear()
 
 
 @pytest.fixture
